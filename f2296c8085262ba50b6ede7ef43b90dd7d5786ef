@@ -1,0 +1,79 @@
+using System.Collections;
+using UnityEngine;
+
+[DefaultExecutionOrder(-100)]
+[DisallowMultipleComponent]
+public class SafeStart : MonoBehaviour
+{
+    public GameObject startCampPrefab;
+
+    IEnumerator Start()
+    {
+        var map = GetComponentInParent<VoronoiMapGenerator>();
+        if (!map || !startCampPrefab)
+        {
+            Debug.LogWarning("Проверь SafeStart на MapWalls и поле Start Camp Prefab.", this);
+            yield break;
+        }
+
+        MeshCollider best = null;
+        float radius = 0f;
+        foreach (var ground in map.GetComponentsInChildren<MeshCollider>())
+        {
+            if (ground.name != "Meadow" && ground.name != "Forest") continue;
+            float room = Clearance(ground.sharedMesh.vertices);
+            if (room <= radius) continue;
+            best = ground;
+            radius = room;
+        }
+        if (!best)
+        {
+            Debug.LogWarning("Для старта не найден биом с готовой поверхностью.", this);
+            yield break;
+        }
+
+        // BiomeObjects пропустит этот участок. Дерево и камень уже есть в лагере.
+        best.name = "StartBiome";
+        best.tag = "Respawn";
+        var mesh = best.sharedMesh;
+        var vertices = mesh.vertices;
+        int last = vertices.Length - 1;
+        vertices[last].y = 0f;
+        mesh.vertices = vertices;
+        mesh.RecalculateNormals();
+        mesh.RecalculateBounds();
+        best.sharedMesh = null;
+        best.sharedMesh = mesh;
+
+        yield return null;
+        var camp = Instantiate(startCampPrefab, best.transform, false);
+        camp.name = "StartCamp";
+        camp.transform.localPosition = vertices[last];
+
+        // На тесной карте приближаем ресурсы к игроку и сохраняем размер игрока.
+        float fit = Mathf.Min(1f, radius / 5f);
+        foreach (Transform item in camp.transform)
+        {
+            if (item.CompareTag("Player")) continue;
+            item.localPosition *= fit;
+            item.localScale *= fit;
+        }
+    }
+
+    static float Clearance(Vector3[] vertices)
+    {
+        int n = vertices.Length - 1;
+        if (n < 3) return 0f;
+        var center = vertices[n];
+        float radius = float.PositiveInfinity;
+        for (int i = 0; i < n; i++)
+        {
+            var edge = vertices[(i + 1) % n] - vertices[i];
+            float length = edge.magnitude;
+            if (length == 0f) continue;
+            float distance = Mathf.Abs(Vector3.Cross(edge, center - vertices[i]).y) / length;
+            radius = Mathf.Min(radius, distance);
+        }
+        return float.IsInfinity(radius) ? 0f : radius;
+    }
+}
